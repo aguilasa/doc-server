@@ -9,6 +9,8 @@ Write new entries under `[Unreleased]`; a release renames that section to the ne
 
 ## [Unreleased]
 
+## [0.2.0] — 2026-12-22
+
 ### Added
 
 - Sidebar folders form a collapsible tree, with a filter box that narrows it by name. Folders start
