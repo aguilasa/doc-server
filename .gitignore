@@ -31,4 +31,8 @@ tmp
 /docs/
 /CLAUDE.md
 /.windsurfrules
-/.claude/
+/.claude/*
+# Exceção: o comando /release é parte do processo de release e vai junto com o repositório.
+!/.claude/commands/
+/.claude/commands/*
+!/.claude/commands/release.md

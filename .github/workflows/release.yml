@@ -1,46 +1,93 @@
-name: release
+# Release: run from the Actions tab ("Run workflow" on main) with patch, minor, major or X.Y.Z, or
+# through the /release command. It runs the tests, bumps the version in package.json and
+# package-lock.json, renames CHANGELOG.md's [Unreleased] section to the new version, commits
+# `chore(release): X.Y.Z`, tags vX.Y.Z, pushes both and publishes the GitHub release with that
+# section as its notes. Pushing a vX.Y.Z tag by hand publishes the release only.
+#
+# The tarball goes up twice: versioned, for whoever wants to pin, and as doc-server.tgz, whose name
+# never changes so that /releases/latest/download/doc-server.tgz (the README's install URL) works.
+name: Release
 
-# Uma tag 'v*' constrói, testa e publica o tarball como asset da release.
-# O asset é nomeado sem versão de propósito: o GitHub serve
-# /releases/latest/download/doc-server.tgz, que só é estável se o nome do
-# arquivo não mudar a cada versão.
 on:
+  workflow_dispatch:
+    inputs:
+      bump:
+        description: "patch, minor, major or an explicit X.Y.Z"
+        required: true
+        default: patch
   push:
-    tags: ['v*']
+    tags: ["v*.*.*"]
 
 permissions:
   contents: write
 
+concurrency:
+  group: release
+  cancel-in-progress: false
+
 jobs:
   release:
     runs-on: ubuntu-latest
+    env:
+      TZ: America/Sao_Paulo
+      GH_TOKEN: ${{ github.token }}
     steps:
+      - name: Releases are cut from main
+        if: github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/main'
+        run: |
+          echo "::error::run the release from main, not ${GITHUB_REF_NAME}"
+          exit 1
+
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - uses: actions/setup-node@v4
         with:
           node-version: 20
           cache: npm
 
-      # 'npm ci' dispara o prepare, que roda o tsc e produz o dist/.
+      # 'npm ci' runs the prepare script, which runs tsc and produces dist/.
       - run: npm ci
 
-      # Nada é publicado a partir de um build que não passa na suíte.
-      - run: npm test -- --run
+      # Nothing is published from a build that fails the suite.
+      - name: Tests
+        run: npm test -- --run
 
-      - run: npm pack
-
-      # 'npm pack' escreve doc-server-<versao>.tgz; a release recebe as duas
-      # formas — a versionada, para quem quer fixar, e a estável, para a URL
-      # 'latest' funcionar.
-      - name: Rename tarball to the stable asset name
-        run: cp doc-server-*.tgz doc-server.tgz
-
-      - name: Create the release
+      # The push made with GITHUB_TOKEN does not trigger this workflow again, so the tag pushed
+      # here does not publish a second time.
+      - name: Bump, commit, tag and push
+        if: github.event_name == 'workflow_dispatch'
         env:
-          GH_TOKEN: ${{ github.token }}
+          BUMP: ${{ inputs.bump }}
         run: |
-          gh release create "$GITHUB_REF_NAME" \
-            doc-server.tgz doc-server-*.tgz \
-            --title "$GITHUB_REF_NAME" \
-            --generate-notes
+          version=$(node scripts/release.mjs bump "$BUMP")
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -am "chore(release): $version"
+          git tag "v$version"
+          git push --atomic origin HEAD:main "v$version"
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+
+      - name: Version from the tag
+        if: github.event_name == 'push'
+        run: |
+          version=${GITHUB_REF_NAME#v}
+          written=$(node scripts/release.mjs current)
+          if [ "$version" != "$written" ]; then
+            echo "::error::tag $GITHUB_REF_NAME but package.json says $written"
+            exit 1
+          fi
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+
+      # After the bump, so the tarball carries the new version.
+      - name: Pack
+        run: |
+          npm pack
+          cp "doc-server-$VERSION.tgz" doc-server.tgz
+
+      - name: Publish the GitHub release
+        run: |
+          node scripts/release.mjs notes "$VERSION" > "$RUNNER_TEMP/notes.md"
+          gh release create "v$VERSION" doc-server.tgz "doc-server-$VERSION.tgz" \
+            --title "v$VERSION" --notes-file "$RUNNER_TEMP/notes.md" --verify-tag

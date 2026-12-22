@@ -16,7 +16,7 @@ Zero configuration. Zero generated files in your folder.
 npm install -g https://github.com/aguilasa/doc-server/releases/latest/download/doc-server.tgz
 ```
 
-That URL always points at the newest release. The tarball is built and tested on CI by [`.github/workflows/release.yml`](.github/workflows/release.yml) whenever a `v*` tag is pushed, and it ships with `dist/` already compiled.
+That URL always points at the newest release. The tarball is built and tested on CI by [`.github/workflows/release.yml`](.github/workflows/release.yml) (see [Releasing](#releasing)), and it ships with `dist/` already compiled. What changed in each version is in [CHANGELOG.md](CHANGELOG.md).
 
 From a clone instead:
 
@@ -287,6 +287,15 @@ npm run uninstall:local
 ```
 
 Requires Node.js 20 or newer. Runtime dependencies are `chokidar` and `ws`, and nothing else — everything else is a Node builtin.
+
+### Releasing
+
+1. Describe each user-visible change under `## [Unreleased]` in [CHANGELOG.md](CHANGELOG.md), as you go (`### Added`, `### Changed`, `### Fixed`).
+2. Push to `main`, then run `/release` in Claude Code, or **Actions → Release → Run workflow** with `patch`, `minor`, `major` or an explicit `X.Y.Z`.
+
+The workflow runs the tests, bumps the version in `package.json` and `package-lock.json`, renames `[Unreleased]` to the new version with today's date, commits `chore(release): X.Y.Z`, tags `vX.Y.Z` and publishes the GitHub release with that changelog section as its notes and the tarball attached. Pushing a `vX.Y.Z` tag by hand publishes the release only, and fails if the tag and `package.json` disagree.
+
+`node scripts/release.mjs` does the bump and reads the notes (`current`, `bump`, `notes`); it runs the same way locally.
 
 ---
 
